@@ -23,8 +23,71 @@ import gleam/option.{None, Some}
 import snippets/decision_routes.{endpoints}
 import snippets/mount.{mount}
 
+type CurrentReview {
+  Withdrawn
+  Reconfirm
+  StillEligible
+  Foreign
+}
+
 pub fn tests() -> TestSuite {
   describe("Scoped decisions", [
+    it("reject an answer when escalation withdrew authority", fn() {
+      // Arrange
+      let policy = Withdrawn
+      // Act
+      let actual = submit(policy)
+      // Assert
+      actual
+      |> should
+      |> be_equal(create_json_response(403, "{\"error\":\"forbidden\"}"))
+      |> or_fail_with(
+        "Expected to reject an answer when escalation withdrew authority",
+      )
+    }),
+    it(
+      "require a fresh view after escalation under a reconfirmation policy",
+      fn() {
+        // Arrange
+        let policy = Reconfirm
+        // Act
+        let actual = submit(policy)
+        // Assert
+        actual
+        |> should
+        |> be_equal(create_json_response(409, "{\"error\":\"decision_closed\"}"))
+        |> or_fail_with(
+          "Expected to require a fresh view after escalation under a reconfirmation policy",
+        )
+      },
+    ),
+    it(
+      "allow the earlier view only under current authority and the same action",
+      fn() {
+        // Arrange
+        let policy = StillEligible
+        // Act
+        let actual = submit(policy)
+        // Assert
+        actual
+        |> should
+        |> be_equal(create_json_response(200, "{\"saved\":true}"))
+        |> or_fail_with(
+          "Expected to allow the earlier view only under current authority and the same action",
+        )
+      },
+    ),
+    it("conceal an answer for a foreign identifier", fn() {
+      // Arrange
+      let policy = Foreign
+      // Act
+      let actual = submit(policy)
+      // Assert
+      actual
+      |> should
+      |> be_equal(create_json_response(404, "{\"error\":\"not_found\"}"))
+      |> or_fail_with("Expected to conceal an answer for a foreign identifier")
+    }),
     it("list authorized open views", fn() {
       // Arrange
       let person = Some(Principal("member", "org", ["cached"]))
@@ -629,4 +692,77 @@ fn target(reply) {
 fn accept(reply, expected) {
   let assert True = Some(reply) == expected
   Ok(Nil)
+}
+
+// The displayed version and cached role stay fixed while the writer sees
+// the escalated assignment. A different action never qualifies for reuse.
+fn submit(policy) {
+  let person = Some(Principal("member", "org", ["cached"]))
+  let commands =
+    Commands(..fixture(None), save: fn(actor, reviewed, reply) {
+      save_review(policy, actor, reviewed, reply)
+    })
+  let id = identifier(policy)
+  let #(operation, body) = request(policy)
+  call(
+    Post,
+    "/agents/decisions/" <> id <> operation,
+    body,
+    person,
+    commands,
+    Conceal,
+  )
+}
+
+fn save_review(policy, actor, reviewed: Reviewed, reply) {
+  let assert Principal("member", "org", ["cached"]) = actor
+  let assert True = reviewed.version == DecisionVersion(namespace_dns)
+  apply_policy(policy, actor, reviewed, reply)
+}
+
+fn apply_policy(policy, actor, reviewed, reply) {
+  case policy {
+    Withdrawn -> refuse(reviewed, reply)
+    Foreign -> commit(actor, reviewed, reply, None)
+    Reconfirm -> check_version(reviewed, reply, None)
+    StillEligible -> approve(reviewed, reply)
+  }
+}
+
+fn refuse(reviewed: Reviewed, reply) {
+  let assert Answer("yes") = reply
+  let assert True = reviewed.id == DecisionId(namespace_dns)
+  Error(Forbidden)
+}
+
+fn approve(reviewed: Reviewed, reply) {
+  let assert Approve(None) = reply
+  let assert True =
+    reviewed
+    == Reviewed(
+      DecisionId(namespace_dns),
+      DecisionVersion(namespace_dns),
+      Some(action()),
+    )
+  Ok(Nil)
+}
+
+fn identifier(policy) {
+  case policy {
+    Foreign -> "6ba7b812-9dad-11d1-80b4-00c04fd430c8"
+    _ -> "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+  }
+}
+
+fn request(policy) {
+  case policy {
+    StillEligible | Reconfirm -> #(
+      "/approve",
+      "{\"version\":\"6ba7b810-9dad-11d1-80b4-00c04fd430c8\",\"action\":{\"reference\":\"6ba7b812-9dad-11d1-80b4-00c04fd430c8\",\"revision\":\"6ba7b814-9dad-11d1-80b4-00c04fd430c8\"}}",
+    )
+    _ -> #(
+      "/answer",
+      "{\"version\":\"6ba7b810-9dad-11d1-80b4-00c04fd430c8\",\"action\":null,\"answer\":\"yes\"}",
+    )
+  }
 }
