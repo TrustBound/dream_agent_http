@@ -5,7 +5,12 @@ import dream/http/request.{
 }
 import dream/http/response
 import dream/router.{find_route, get_allowed_methods, run_controller_chain}
-import dream_access.{type Principal, Principal}
+import dream_access.{
+  type Principal, Actor, Allow, AuditRecord, ForPerson, Principal, allow,
+  create_agent_ref, permission, role, rules,
+}
+import dream_agent/access.{CancelRun, ReadConversation, ReadRuns}
+import dream_agent/authorization.{Applied, Current, ManagedStore, run_authorized}
 import dream_agent/execution.{
   InputSource, OnFinish, OnPauseOrFinish, PerSourceOrder, SharedOrder,
   create_session_request, set_budget, set_input, set_limits, set_source,
@@ -34,13 +39,58 @@ import dream_uuid.{
   namespace_dns, namespace_oid, namespace_url, namespace_x500, to_string,
 }
 import gleam/json.{string}
-import gleam/list.{all}
+import gleam/list.{all, map}
 import gleam/option.{None, Some}
+import gleam/result.{try}
 import snippets/mount.{mount}
 import snippets/run_routes.{endpoints}
 
 pub fn tests() -> TestSuite {
   describe("Scoped run routes", [
+    it(
+      "refuse every operation for a signed-in member with revoked rights",
+      fn() {
+        // Arrange
+        let person =
+          Principal("revoked", "org", [
+            "starter",
+            "reader",
+            "operator",
+            "auditor",
+          ])
+        // Act
+        let denied = statuses(person)
+        // Assert
+        denied
+        |> should
+        |> be_equal([403, 403, 403, 403, 403])
+        |> or_fail_with("Never trust stale roles from the session")
+      },
+    ),
+    it("refuse a matching member identifier from another organization", fn() {
+      // Arrange
+      let person = Principal("member", "other", [])
+      // Act
+      let denied = statuses(person)
+      // Assert
+      denied
+      |> should
+      |> be_equal([403, 403, 403, 403, 403])
+      |> or_fail_with("Every operation requires the current organization")
+    }),
+    it("check journal and conversation authority independently", fn() {
+      // Arrange
+      let journal_only = Principal("journal", "org", [])
+      let conversation_only = Principal("reader", "org", [])
+      // Act
+      let outcomes = #(statuses(journal_only), statuses(conversation_only))
+      // Assert
+      outcomes
+      |> should
+      |> be_equal(#([403, 403, 403, 403, 403], [403, 200, 403, 403, 403]))
+      |> or_fail_with("Neither grant alone opens the journal")
+    }),
+
     it("require authentication on every mounted operation", fn() {
       // Arrange
       let run = location()
@@ -290,7 +340,7 @@ fn controls(_person, target) {
 }
 
 fn submit(person, target, request, wait) {
-  let assert Principal("member", "org", []) = person
+  use Nil <- try(authorize_target(person, target))
   let ready = input() |> set_limits(limits())
   case target {
     Start -> paused(request, wait, ready)
@@ -311,8 +361,8 @@ fn completed(id, request, wait, ready) {
 }
 
 fn read(person, id, status) {
-  let assert True =
-    #(person, id) == #(Principal("member", "org", []), RunId(namespace_dns))
+  use Nil <- try(authorize(person, ReadConversation(SessionId(namespace_url))))
+  let assert True = id == RunId(namespace_dns)
   Ok(snapshot(SharedOrder, status))
 }
 
@@ -324,6 +374,7 @@ fn reason(request: Request) {
 }
 
 fn cancel(person: Principal, id, why) {
+  use Nil <- try(authorize(person, CancelRun(id)))
   let assert True =
     #(person.id, id, why) == #("member", RunId(namespace_dns), "stop")
   Ok(snapshot(SharedOrder, Finished(Cancelled(person.id, why))))
@@ -335,11 +386,9 @@ fn policy(_person, _id, _request) {
 
 fn journal(person: Principal, _id, page) {
   let assert "selected" = page
-  case person.id {
-    "auditor" ->
-      Ok(Page([Present("a", string("checked")), Removed("b")], Some("next")))
-    _ -> Error(Forbidden)
-  }
+  use Nil <- try(authorize(person, ReadRuns(create_agent_ref(namespace_oid))))
+  use Nil <- try(authorize(person, ReadConversation(SessionId(namespace_url))))
+  Ok(Page([Present("a", string("checked")), Removed("b")], Some("next")))
 }
 
 fn snapshot(order, status) {
@@ -376,4 +425,79 @@ fn expected(order, status) {
     <> to_string(namespace_x500)
     <> "\",\"result\":\"not_assessed\"}]}}",
   )
+}
+
+fn statuses(person) {
+  let path = location()
+  let calls = [
+    incoming(Post, "/agents/runs", "hello"),
+    incoming(Get, path, ""),
+    incoming(Post, path <> "/messages", "hello"),
+    incoming(Post, path <> "/cancel", "stop"),
+    incoming(Get, path <> "/steps", ""),
+  ]
+  map(calls, get_status(_, person))
+}
+
+fn get_status(request, person) {
+  dispatch(request, Some(person), Ready).status
+}
+
+fn current_roles(id) {
+  case id {
+    "member" -> ["starter", "reader", "operator"]
+    "reader" -> ["reader"]
+    "auditor" -> ["reader", "auditor"]
+    "journal" -> ["auditor"]
+    _ -> []
+  }
+}
+
+fn current_policy() {
+  let agent = create_agent_ref(namespace_oid)
+  rules()
+  |> allow(role("starter"), to: permission(access.Start(agent)))
+  |> allow(
+    role("reader"),
+    to: permission(ReadConversation(SessionId(namespace_url))),
+  )
+  |> allow(role("operator"), to: permission(CancelRun(RunId(namespace_dns))))
+  |> allow(role("auditor"), to: permission(ReadRuns(agent)))
+}
+
+fn authorize(person, operation) {
+  let store = ManagedStore(Nil, load_authority, record, apply)
+  let assert Ok(verdict) = run_authorized(operation, store, by: person)
+  case verdict {
+    Applied(Nil) -> Ok(Nil)
+    _ -> Error(Forbidden)
+  }
+}
+
+fn load_authority(_transaction, _operation, person: Principal) {
+  let current = Principal(..person, roles: current_roles(person.id))
+  Ok(Current(Actor(ForPerson(current), []), "org", None, current_policy()))
+}
+
+fn record(_transaction, record) {
+  let AuditRecord(_, action, _, _) = record
+  let assert "org" = action.organization
+  Ok(Nil)
+}
+
+fn apply(_transaction, record) {
+  let AuditRecord(_, _, verdict, _) = record
+  let assert Allow = verdict
+  Ok(Nil)
+}
+
+fn authorize_target(person, target) {
+  use Nil <- try(authorize(
+    person,
+    access.Start(create_agent_ref(namespace_oid)),
+  ))
+  case target {
+    Start -> Ok(Nil)
+    Continue(_) -> authorize(person, ReadConversation(SessionId(namespace_url)))
+  }
 }

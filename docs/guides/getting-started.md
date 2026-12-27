@@ -79,3 +79,14 @@ The application remains responsible for any additional routes it mounts.
 The public interface check first verifies the real export. It then inserts
 a hidden return type in a temporary copy and requires the checker to name
 that exact failure. The published API and generated export stay unchanged.
+
+The run fixture uses Dream Access and the core managed authorization store.
+Its trusted callbacks load current roles independently of session claims,
+record the verdict and check the operation before returning a result.
+A start requires `Start` for the resolved agent. The fixture checks
+`ReadConversation` on the session for a snapshot and checks both permissions
+for a follow-up. Cancellation requires `CancelRun` for the path's run.
+A journal page requires both `ReadRuns` for the agent and `ReadConversation`
+for the session. An operator role or a snapshot grant alone cannot open it.
+These grants are examples supplied by the fixture. Applications supply current
+rules and enforce their own source and audience checks in the transaction.
