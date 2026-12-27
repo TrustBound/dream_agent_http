@@ -218,3 +218,18 @@ after commits, reconnects and retry timers. In `observe`, choose `ReadNext`
 for more work, `Park` to wait for a wake or `Done` to exit normally. A
 permanent child restarts even on normal exit. Keep claims, retry times and
 receipts in durable storage so replacement workers can recover them.
+
+## Receive a signed topic message
+
+Mount `add_topic_webhook` at a dedicated application path. Supply a `Webhook`
+with one named topic, the current signing key lookup, a signed ID and time
+acceptance check, and a `by` lookup for the configured principal. Resolve the
+publisher from trusted services. Recheck publish permission when committing.
+Do not derive the principal from the body or the incoming session.
+
+Pass Dream the original UTF-8 body unchanged. A missing key, ambiguous
+signature fields, a failed signature or a missing principal returns 401.
+The acceptance check runs only after signature verification. A signed body
+that fails the topic schema returns 422. Only a successful commit returns
+a message ID. Coordinate replay handling with the durable publication
+transaction so a failed write can be recovered.
