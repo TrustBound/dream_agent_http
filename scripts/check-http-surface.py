@@ -10,6 +10,7 @@ import tempfile
 # Section 21.2, relative to the app-selected agent scope. The mounted
 # controller test checks actual resolution and authentication independently.
 expected = [
+    ("Get", "/live", "show_live"),
     ("Post", "/topics/:name/messages", "publish"),
     ("Get", "/messages/:message_id", "show"),
     ("Put", "/rules/:rule_id", "put_rule"),

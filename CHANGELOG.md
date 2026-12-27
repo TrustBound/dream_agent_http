@@ -4,6 +4,8 @@
 
 ### Added
 
+- Inspect authorized local worker activity for the signed-in operator’s organization.
+
 - Publish typed messages through explicit topic registrations or a harness resolver and read scoped events with authorized delivery details.
 
 - Save or delete organization rules and issue or withdraw owner-scoped stand-in grants through authenticated HTTP routes.
