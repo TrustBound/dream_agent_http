@@ -98,3 +98,16 @@ Mount `add_schedule_routes` under the authenticated scope. Supply `ScheduleComma
 The authenticated person supplies the organization. A top-level organization field fails even when null. The resolver must check visibility for the person and return a draft matching the requested name. Dream Agent validates the time, checks the registration and requests current ChangeSchedule authority. The writer must hold membership, policy and registration stable through commit, record the verdict and apply only to the organization on the audit action. Commit successful work before sending the response.
 
 Send `DELETE /agents/schedules/digest/time` to clear this organization's override and resume the time in code. Both methods return 200 after application. Invalid time input returns 422. Denied and pending decisions leave the time unchanged and follow the configured visibility. A writer failure returns 500 without exposing its details.
+
+## Reviewed decisions
+
+Mount `add_decision_routes` under the authenticated agent scope. Provide a trusted `Commands` adapter for listing, reading and committing decisions, plus decoders for edited arguments and question answers. Only include authorized public JSON in the details. Filter the query by current organization and reviewer permissions before loading content.
+
+Read `GET /agents/decisions` or `GET /agents/decisions/:decision_id`. Send the exact displayed `version` and `action` back in the JSON body of every POST under that decision. The version is a UUID. The action is either null for a question without an action or an object containing both `reference` and `revision` UUIDs. Omission fails validation.
+
+- `/approve` accepts an optional `reason`. Providing `arguments` submits an edit. The harness assigns the new revision and resolves the required review before execution.
+- `/deny` requires a `message`.
+- `/answer` requires an `answer` in the harness schema.
+- `/reassign` requires a `recipient` and a `reason`.
+
+The writer must check current membership, assignment, policy and reviewed history under the same lock as the write. Resolve any permission to accept an earlier screen from stored policy and the unchanged action. Revalidate answers against the stored question and authorize the recipient before transfer. Save the audit and wake-up transactionally. Return success only after commit. A saved review never proves a tool ran.

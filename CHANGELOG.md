@@ -4,6 +4,8 @@
 
 ### Added
 
+- Mount authenticated decision reads and replies with reviewed versions and typed action revisions. Use the shared Dream JSON integration in HTTP and its downstream consumer.
+
 - Save or remove an authenticated organization’s schedule override using the Dream JSON time decoder or a harness decoder.
 
 - Check the run route inventory against current Dream Access grants and organization scope.
