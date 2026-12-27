@@ -4,6 +4,8 @@
 
 ### Added
 
+- Mount a signed topic webhook at an application path and publish typed messages under a configured principal.
+
 - Run webhook delivery manually or supervise a queue worker with explicit startup and shutdown settings.
 
 - Sign and verify Standard Webhooks v1 messages, reconcile scoped delivery receipts and send minimal event notifications through Dream HTTP Client 7.

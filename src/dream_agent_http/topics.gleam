@@ -6,12 +6,14 @@ import dream/http/status.{ok}
 import dream/router.{type Router, route}
 import dream_access.{type Principal}
 import dream_agent/error.{type AgentError}
-import dream_agent/execution.{type Publisher, save_publication}
+import dream_agent/execution.{type Publisher}
 import dream_agent/replay.{Available, Removed}
-import dream_agent/schema.{parse_input}
 import dream_agent/topic.{
   type MessageEvent, type MessageId, type MessageStore, type Topic, Completion,
   MessageId, Named, get_source, load_message,
+}
+import dream_agent_http/internal/topic/publication.{
+  get_named_codec, submit_message,
 }
 import dream_agent_http/routes.{
   type Access, type Refusal, Hidden, InvalidInput, Missing,
@@ -94,14 +96,15 @@ fn submit(request, person, messages: Messages(connection, value)) {
   use codec <- try(check_name(target, name))
   use publisher <- try(messages.publisher(person, target))
   use text <- try(get_body_as_string(request) |> replace_error(InvalidInput))
-  use body <- try(
-    parse_input(text, using: codec.schema) |> replace_error(InvalidInput),
+  submit_message(
+    text,
+    codec,
+    publisher,
+    person,
+    target,
+    InvalidInput,
+    messages.failure,
   )
-  use MessageId(id) <- try(
-    save_publication(body, publisher, by: person, to: target)
-    |> map_error(messages.failure),
-  )
-  Ok(object([#("message_id", string(to_string(id)))]))
 }
 
 fn resolve(directory, person, name) {
@@ -143,7 +146,7 @@ fn read_message(request, person, messages: Messages(connection, value)) {
   use uuid <- try(from_string(raw) |> replace_error(InvalidInput))
   let id = MessageId(uuid)
   use channel <- try(messages.history(person, id))
-  use codec <- try(get_codec(channel))
+  use codec <- try(get_named_codec(channel, Hidden))
   use found <- try(
     load_message(id, messages.store, by: person, from: channel)
     |> map_error(messages.failure),
@@ -151,13 +154,6 @@ fn read_message(request, person, messages: Messages(connection, value)) {
   use event <- try(require_message(found))
   use deliveries <- try(messages.deliveries(person, id))
   Ok(message_to_json(event, codec.write, deliveries))
-}
-
-fn get_codec(channel) {
-  case get_source(channel) {
-    Named(codec) -> Ok(codec)
-    Completion(_) -> Error(Hidden)
-  }
 }
 
 fn require_message(found) {

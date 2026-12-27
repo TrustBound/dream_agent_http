@@ -1,10 +1,14 @@
 //// Verify both exposure paths and scoped public message projections.
 
-import dream/http/request.{Get, Http1, Https, Post, Request, Text, set_params}
+import dream/http/header.{Header}
+import dream/http/request.{
+  Bytes, Get, Http1, Https, Post, Request, Text, set_params,
+}
 import dream/http/response.{create_json_response}
 import dream/router.{find_route, run_controller_chain}
 import dream_access.{type Principal, Principal, create_agent_ref}
 import dream_agent/agent.{agent, create_binding, get_completion_topic}
+import dream_agent/event.{EventId}
 import dream_agent/execution.{FixedWindow, PublicationWriter, create_publisher}
 import dream_agent/identity.{DefinitionVersion}
 import dream_agent/replay.{Available, Removed}
@@ -12,8 +16,9 @@ import dream_agent/topic.{
   type Publication, MessageEvent, MessageId, MessageStore, NamedSource,
   create_text_topic,
 }
-import dream_agent_http/routes.{Conceal, Forbidden, Hidden}
+import dream_agent_http/routes.{Conceal, Forbidden, Hidden, Webhook}
 import dream_agent_http/topics.{Messages, Registered, Resolve}
+import dream_agent_http/webhook.{create_headers, create_signing_key}
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, it}
@@ -24,9 +29,168 @@ import gleam/time/duration.{seconds}
 import gleam/time/timestamp.{unix_epoch}
 import snippets/mount.{mount}
 import snippets/topic_routes.{endpoints}
+import snippets/topic_webhook.{mount as mount_hook}
 
 pub fn tests() -> TestSuite {
   describe("Topic messages", [
+    it("publish the signed bytes as the configured principal", fn() {
+      // Arrange
+      let settings = binding()
+      let headers = signed(valid())
+      // Act
+      let actual = post_hook(settings, valid(), headers)
+      // Assert
+      actual
+      |> should
+      |> be_equal(create_json_response(
+        200,
+        "{\"message_id\":\"6ba7b810-9dad-11d1-80b4-00c04fd430c8\"}",
+      ))
+      |> or_fail_with(
+        "Expected to publish the signed bytes as the configured principal",
+      )
+    }),
+    it("reject changed bytes before resolving a caller", fn() {
+      // Arrange
+      let settings = unreachable()
+      let headers = signed("changed")
+      // Act
+      let actual = post_hook(settings, valid(), headers)
+      // Assert
+      actual
+      |> should
+      |> be_equal(create_json_response(401, "{\"error\":\"unauthorized\"}"))
+      |> or_fail_with(
+        "Expected to reject changed bytes before resolving a caller",
+      )
+    }),
+    it("reject a missing signature", fn() {
+      // Arrange
+      let settings = unreachable()
+      let headers = []
+      // Act
+      let actual = post_hook(settings, valid(), headers)
+      // Assert
+      actual
+      |> should
+      |> be_equal(create_json_response(401, "{\"error\":\"unauthorized\"}"))
+      |> or_fail_with("Expected to reject a missing signature")
+    }),
+    it("refuse duplicate signed fields regardless of case", fn() {
+      // Arrange
+      let settings = unreachable()
+      let headers = [Header("Webhook-Id", "other"), ..signed(valid())]
+      // Act
+      let actual = post_hook(settings, valid(), headers)
+      // Assert
+      actual
+      |> should
+      |> be_equal(create_json_response(401, "{\"error\":\"unauthorized\"}"))
+      |> or_fail_with(
+        "Expected to refuse duplicate signed fields regardless of case",
+      )
+    }),
+    it("reject an unavailable secret", fn() {
+      // Arrange
+      let settings = Webhook(..unreachable(), secret: fn(_) { None })
+      let headers = signed(valid())
+      // Act
+      let actual = post_hook(settings, valid(), headers)
+      // Assert
+      actual
+      |> should
+      |> be_equal(create_json_response(401, "{\"error\":\"unauthorized\"}"))
+      |> or_fail_with("Expected to reject an unavailable secret")
+    }),
+    it("reject a stale delivery before resolving a caller", fn() {
+      // Arrange
+      let settings = Webhook(..unreachable(), accept: fn(_, _) { False })
+      let headers = signed(valid())
+      // Act
+      let actual = post_hook(settings, valid(), headers)
+      // Assert
+      actual
+      |> should
+      |> be_equal(create_json_response(401, "{\"error\":\"unauthorized\"}"))
+      |> or_fail_with(
+        "Expected to reject a stale delivery before resolving a caller",
+      )
+    }),
+    it(
+      "ignore the ambient caller when the configured principal is missing",
+      fn() {
+        // Arrange
+        let settings =
+          Webhook(..binding(), by: fn(_) { None }, publisher: never_publish)
+        let headers = signed(valid())
+        // Act
+        let actual = post_hook(settings, valid(), headers)
+        // Assert
+        actual
+        |> should
+        |> be_equal(create_json_response(401, "{\"error\":\"unauthorized\"}"))
+        |> or_fail_with(
+          "Expected to ignore the ambient caller when the configured principal is missing",
+        )
+      },
+    ),
+    it("refuse revoked publishing authority", fn() {
+      // Arrange
+      let settings =
+        Webhook(..binding(), by: fn(_) { Some(Principal("revoked", "org", [])) })
+      let headers = signed(valid())
+      // Act
+      let actual = post_hook(settings, valid(), headers)
+      // Assert
+      actual
+      |> should
+      |> be_equal(create_json_response(403, "{\"error\":\"forbidden\"}"))
+      |> or_fail_with("Expected to refuse revoked publishing authority")
+    }),
+    it("refuse a completion topic before resolving a publisher", fn() {
+      // Arrange
+      let settings =
+        Webhook(..binding(), topic: internal_topic(), publisher: never_publish)
+      let headers = signed(valid())
+      // Act
+      let actual = post_hook(settings, valid(), headers)
+      // Assert
+      actual
+      |> should
+      |> be_equal(create_json_response(404, "{\"error\":\"not_found\"}"))
+      |> or_fail_with(
+        "Expected to refuse a completion topic before resolving a publisher",
+      )
+    }),
+    it("refuse a signed malformed message before the writer runs", fn() {
+      // Arrange
+      let settings = binding()
+      let headers = signed("{")
+      // Act
+      let actual = post_hook(settings, "{", headers)
+      // Assert
+      actual
+      |> should
+      |> be_equal(create_json_response(422, "{\"error\":\"invalid_input\"}"))
+      |> or_fail_with(
+        "Expected to refuse a signed malformed message before the writer runs",
+      )
+    }),
+    it("enforce the registered topic schema before the writer runs", fn() {
+      // Arrange
+      let settings = binding()
+      let headers = signed("42")
+      // Act
+      let actual = post_hook(settings, "42", headers)
+      // Assert
+      actual
+      |> should
+      |> be_equal(create_json_response(422, "{\"error\":\"invalid_input\"}"))
+      |> or_fail_with(
+        "Expected to enforce the registered topic schema before the writer runs",
+      )
+    }),
+
     it("submit a registered message with the checked schema", fn() {
       // Arrange
       let services = fixture(fixed())
@@ -457,4 +621,73 @@ fn deliveries(person: Principal, _) {
     "foreign" | "missing" | "internal" -> panic
     _ -> Ok([string("public")])
   }
+}
+
+fn binding() {
+  Webhook(
+    topic: mail(),
+    secret: fn(_) { Some(key()) },
+    accept: fn(_, time) { time == unix_epoch },
+    by: fn(_) { Some(Principal("member", "org", [])) },
+    visibility: Conceal,
+    publisher: fn(_, person, target) { publisher(person, target) },
+    failure: fn(_) { Hidden },
+  )
+}
+
+fn unreachable() {
+  Webhook(..binding(), by: fn(_) { panic }, publisher: never_publish)
+}
+
+fn never_publish(_, _, _) {
+  panic
+}
+
+fn valid() {
+  "  \"hello\"\n"
+}
+
+fn key() {
+  let assert Ok(key) =
+    create_signing_key("whsec_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")
+  key
+}
+
+fn signed(text) {
+  let signature =
+    create_headers(EventId(namespace_url), unix_epoch, <<text:utf8>>, key())
+  [
+    Header("WEBHOOK-ID", signature.id),
+    Header("Webhook-Timestamp", signature.timestamp),
+    Header("webhook-signature", signature.value),
+  ]
+}
+
+fn post_hook(settings, text, headers) {
+  let request =
+    Request(
+      Post,
+      Https,
+      Http1,
+      "/hooks/billing",
+      "",
+      [],
+      None,
+      None,
+      None,
+      Bytes(<<text:utf8>>),
+      headers,
+      [],
+      None,
+      None,
+    )
+  let assert Some(#(endpoint, params)) =
+    find_route(mount_hook(settings), request)
+  run_controller_chain(
+    endpoint.middleware,
+    endpoint.controller,
+    set_params(request, params),
+    Principal("ambient", "elsewhere", []),
+    Nil,
+  )
 }
