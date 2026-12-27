@@ -141,3 +141,23 @@ Mount `add_card_route` with `add_agent_routes` at the root path `/` for `GET /.w
 For a fixed directory, use `create_exposure` on each intended binding and return those exposures from the resolver. For a dynamic directory, resolve the exposures for the authenticated principal. Neither path enumerates the runtime. Only visible skills appear, in resolver order. Use a unique public skill ID for each. Supply a first media type for each direction and a first tag for each skill, as required by [A2A 1.0](https://a2a-protocol.org/v1.0.0/specification/).
 
 An anonymous request receives 401. With no visible skills, Conceal returns 404 and Disclose returns 403. Duplicate visible IDs fail without returning a partial card. Discovery grants no authority to start a run. Check that separately at dispatch.
+
+## Resumable public updates
+
+Mount `add_event_route` inside the authenticated scope. Connect to
+`GET /agents/runs/:run_id/events`. Each SSE event has an ID of the form
+`feed-uuid:position`. Send that ID unchanged in `Last-Event-ID` to continue
+on another server. Positions belong to the combined feed. Two children can
+report the same local step number and still have distinct positions.
+
+Supply `Streams` callbacks that resolve the authorized feed, register a
+listener, read the next visible committed update and check its sources against
+current grants immediately before delivery. Registration precedes the initial
+read. Send `ReadCommitted` after a commit or a store reconnect. A signal carries
+no event data. Monitor the subject owner to release the listener when it exits.
+
+An invalid cursor or one from another feed returns 422 before streaming.
+After upgrade, failed registration, loss of access, read failure, write failure
+or `Disconnect` closes the stream. Resume from the last event the client
+received. The JSON envelope contains `event_id`, the originating `run_id`
+and the public `update`. Keep diagnostics on a separate authorized interface.

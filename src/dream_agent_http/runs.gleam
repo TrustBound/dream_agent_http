@@ -17,11 +17,9 @@ import dream_agent/goal.{
 import dream_agent/identity.{type RunId, RunId}
 import dream_agent/limit.{type Budget, type Limits}
 import dream_agent/outcome.{
-  type RunStatus, ExecutionCancelled, ExecutionCompleted, ExecutionFailed,
-  ExecutionOutputInvalid, ExecutionRefused, ExecutionStoppedAtLimit,
-  ExecutionTrippedGuardrail, Finished, Ready, Running, Waiting,
-  outcome_to_summary,
+  type RunStatus, Finished, Ready, Running, Waiting, outcome_to_summary,
 }
+import dream_agent_http/internal/streaming/events.{summary_to_json}
 import dream_agent_http/routes.{
   type Access, type Refusal, InvalidInput, create_error_response, get_principal,
 }
@@ -300,17 +298,5 @@ fn status_to_json(status: RunStatus) {
     Running -> string("running")
     Waiting(_) -> string("waiting")
     Finished(outcome) -> summary_to_json(outcome_to_summary(outcome))
-  }
-}
-
-fn summary_to_json(summary) {
-  case summary {
-    ExecutionCompleted -> string("completed")
-    ExecutionRefused -> string("refused")
-    ExecutionStoppedAtLimit -> string("stopped_at_limit")
-    ExecutionOutputInvalid -> string("output_invalid")
-    ExecutionTrippedGuardrail -> string("tripped_guardrail")
-    ExecutionCancelled -> string("cancelled")
-    ExecutionFailed -> string("failed")
   }
 }
