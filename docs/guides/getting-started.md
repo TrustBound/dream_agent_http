@@ -90,3 +90,11 @@ A journal page requires both `ReadRuns` for the agent and `ReadConversation`
 for the session. An operator role or a snapshot grant alone cannot open it.
 These grants are examples supplied by the fixture. Applications supply current
 rules and enforce their own source and audience checks in the transaction.
+
+## Organization schedule times
+
+Mount `add_schedule_routes` under the authenticated scope. Supply `ScheduleCommands` with a decoder, a resolver for exposed drafts and a writer bound to the current transaction. For a scope mounted at `/agents`, send `PUT /agents/schedules/digest/time` with either `{"kind":"daily_utc","hour":21,"minute":0}` or `{"kind":"interval","seconds":90,"nanoseconds":0}`. Supply every component of one shape. Interval components are added as an exact duration. Use `schedule_time_decoder()` for this format or provide a decoder returning `DailyUtc` or `Interval` for your own format.
+
+The authenticated person supplies the organization. A top-level organization field fails even when null. The resolver must check visibility for the person and return a draft matching the requested name. Dream Agent validates the time, checks the registration and requests current ChangeSchedule authority. The writer must hold membership, policy and registration stable through commit, record the verdict and apply only to the organization on the audit action. Commit successful work before sending the response.
+
+Send `DELETE /agents/schedules/digest/time` to clear this organization's override and resume the time in code. Both methods return 200 after application. Invalid time input returns 422. Denied and pending decisions leave the time unchanged and follow the configured visibility. A writer failure returns 500 without exposing its details.
