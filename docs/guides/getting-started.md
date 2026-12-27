@@ -233,3 +233,38 @@ The acceptance check runs only after signature verification. A signed body
 that fails the topic schema returns 422. Only a successful commit returns
 a message ID. Coordinate replay handling with the durable publication
 transaction so a failed write can be recovered.
+
+## Serve A2A task calls
+
+Mount `add_task_route` inside `add_agent_routes` for the signed-in caller.
+The relative path is `POST /a2a`. Pass a page size from 1 through 50 for
+requests that omit it. Explicit client sizes can be 1 through 100. The
+adapter rejects an invalid setting before registering the controller.
+
+Supply `task.Commands` for application storage and dispatch. The A2A card
+lists discoverable skills. Independently check each call against exposed
+bindings and current authority. Validate message parts, requested media
+types, tenant and extensions against that binding. Treat all input as
+untrusted, including the message ID. Keep it stable across redelivery.
+
+- For `NewSession`, establish a context. For `Context`, continue the
+  authorized session under its existing input order. For `Follow`, recheck
+  the task and context together when committing the input. The HTTP check
+  cannot replace an atomic check in the harness.
+- For `ReturnOnAdmission`, return the admitted task. For `WaitForResult`,
+  wait for terminal execution or a decision that needs input or authorization.
+  A provider wait is still working. A2A uses the waiting path when
+  `returnImmediately` is absent. This choice does not change local run APIs.
+- Scope reads, cancellation and page tokens to the current caller. Filter
+  before counting or paging. Use the same authorized snapshot for totals
+  and results. Include the continuation on every non-final page. Never
+  reuse a token across callers or filters.
+- Return only checked, currently authorized content. Omitted history length
+  means `NoClientLimit`. Zero becomes `NoHistory` and skips the lookup.
+  `Recent(count)` requests the latest permitted entries, in conversation
+  order. An oversized response is rejected. List calls skip artifacts
+  unless requested. A task's status describes execution independently of
+  its goal assessment.
+
+The server uses Dream Agent's correlated call parser and rejects duplicate
+JSON keys. Keep raw parameters and private run outcomes out of diagnostics.
