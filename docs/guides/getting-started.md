@@ -59,3 +59,23 @@ size directly or validate a client request. No implicit size is supplied.
 Check the current reader and source permissions on every page. Return only
 checked content or a removal marker, and keep journal continuation separate
 from the public feed cursor.
+
+## Verify the mounted surface
+
+Both local and hosted checks run `make check`. The direct registration
+inventory checks the companion's route declarations. The router fixture
+mounts the same handlers under `/agents`, verifies each allowed method and
+requires a missing principal to receive 401. It also probes internal paths.
+The application remains responsible for any additional routes it mounts.
+
+| Method and relative path | Required check after authentication |
+| --- | --- |
+| POST /runs | Exposed binding and current start permission |
+| GET /runs/:run_id | Snapshot visibility and allowed requirements |
+| POST /runs/:run_id/messages | Access to the original session and follow-up authority |
+| POST /runs/:run_id/cancel | Current cancellation authority |
+| GET /runs/:run_id/steps | Separate journal and content grants on every page |
+
+The public interface check first verifies the real export. It then inserts
+a hidden return type in a temporary copy and requires the checker to name
+that exact failure. The published API and generated export stay unchanged.

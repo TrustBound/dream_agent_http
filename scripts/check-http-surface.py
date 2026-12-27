@@ -1,0 +1,48 @@
+"""Cross-check direct route registrations and the downstream API gate."""
+
+from collections import Counter
+import json
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+# Section 21.2, relative to the app-selected agent scope. The mounted
+# controller test checks actual resolution and authentication independently.
+expected = [
+    ("Post", "/runs", "start"),
+    ("Get", "/runs/:run_id", "show"),
+    ("Post", "/runs/:run_id/messages", "follow"),
+    ("Post", "/runs/:run_id/cancel", "cancel"),
+    ("Get", "/runs/:run_id/steps", "journal"),
+]
+actual = []
+for source in Path("src").rglob("*.gleam"):
+    text = "\n".join(line.split("//", 1)[0] for line in source.read_text().splitlines())
+    calls = re.findall(r'\b(?:route|route_stream)\s*\(', text)
+    routes = re.findall(
+        r'\b(?:route|route_stream)\s*\(\s*method:\s*(\w+),\s*'
+        r'path:\s*"([^"]+)",\s*controller:\s*(\w+),', text
+    )
+    if len(routes) != len(calls):
+        raise SystemExit(f"Review unrecognized registration in {source}")
+    actual.extend(routes)
+if Counter(actual) != Counter(expected):
+    raise SystemExit(f"Check the HTTP surface against section 21.2: {actual}")
+print("Verified direct HTTP registrations", sorted(actual))
+
+# Prove that the actual gate rejects an unaliased private return type.
+interface = json.loads(Path("build/interface.json").read_text())
+module = interface["modules"]["dream_agent_http/routes"]
+module["functions"]["get_private_fixture"] = {
+    "return": {"kind": "named", "module": "dream_agent_http/internal/probe",
+               "name": "HiddenFixture", "parameters": []}
+}
+with tempfile.TemporaryDirectory() as folder:
+    sample = Path(folder) / "leak.json"
+    sample.write_text(json.dumps(interface))
+    check = subprocess.run(["sh", ".github/scripts/check-hidden-types.sh", sample],
+                           text=True, stdout=subprocess.PIPE)
+if check.returncode != 1 or "get_private_fixture names dream_agent_http/internal/probe.HiddenFixture" not in check.stdout:
+    raise SystemExit("The public API gate did not identify the injected hidden return type")
+print("Verified rejection of the isolated hidden-type fixture")
