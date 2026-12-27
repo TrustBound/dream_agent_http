@@ -175,3 +175,46 @@ under that scope using durable metadata. The read callback must select only
 visible entries and omit removed bodies while preserving positions. The final
 check runs for each entry before any response is sent. A later denial withholds
 the whole response under the configured visibility policy.
+
+## Signed webhook delivery
+
+Bind each endpoint ID to its authorized feed. On startup, reconnect and a
+stored timer wake, use `run_delivery` to claim a due event from the durable
+store. The host must commit the claim before returning it, recover unfinished
+claims and fence settlement by the current attempt ID. Commit the receipt and
+any timer returned by the existing retry policy together. Use `load_receipts`
+with a store query scoped to the current reader, endpoint and event.
+
+Resolve the current destination and signing material inside the sender.
+Supply a trusted Dream HTTP Client request with explicit request and connection
+timeouts. Keep recorders off signed requests. The adapter sets POST, replaces
+the signed headers and sends the same bytes it signed. A redirect stays at
+the registered endpoint and its status is recorded. Client 7 may resend a
+POST once within a single attempt when the peer definitely did not process it.
+A lost response leaves delivery unconfirmed. Deduplicate by event ID.
+
+Only `run.waiting`, `run.finished`, `decision.opened`, `decision.escalated`
+and `decision.closed` produce notifications. Each contains only `id`, `type`
+and `object_id`. Fetch content separately under current authorization.
+
+Use a randomly generated Standard Webhooks secret from the endpoint's secret
+manager. `create_signing_key` checks the `whsec_` prefix and the decoded
+24–64 byte length. Never log keys, signatures, destination credentials or
+raw bodies. For an incoming delivery, call `is_signature_valid` over the
+original bytes before decoding. The supplied acceptance function must check
+the signed time and event ID against the application's clock and durable
+replay policy. Signature verification alone cannot prevent replay.
+
+For supervised delivery, use `build_webhook_child` with the same store and
+dispatch callbacks as `run_delivery`. Allocate the worker name once at boot.
+Choose the restart policy, significance, positive startup timeout in milliseconds
+and either `NoShutdownGrace` or a positive `ShutdownGrace` for this worker.
+The shutdown choice is independent of the runtime registry. Both durations
+must fit BEAM timers.
+
+Register the listener in `listen` and monitor its owner for cleanup. On each
+start the worker registers first and then scans for due work. Send `ReadDue`
+after commits, reconnects and retry timers. In `observe`, choose `ReadNext`
+for more work, `Park` to wait for a wake or `Done` to exit normally. A
+permanent child restarts even on normal exit. Keep claims, retry times and
+receipts in durable storage so replacement workers can recover them.

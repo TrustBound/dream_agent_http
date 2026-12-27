@@ -7,6 +7,7 @@ import dream_access.{Principal}
 import dream_agent_http/routes.{
   Conceal, add_agent_routes, get_principal, route_settings,
 }
+import dream_agent_http/webhook.{InvalidLength, create_signing_key}
 import gleam/option.{None, Some}
 
 pub fn main() {
@@ -48,6 +49,7 @@ pub fn main() {
       Nil,
     )
   let assert 200 = response.status
+  let assert Error(InvalidLength) = create_signing_key("whsec_AA==")
 }
 
 fn show(_incoming, access, _services) {
