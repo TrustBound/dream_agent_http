@@ -4,6 +4,8 @@
 
 ### Added
 
+- Verify HTTP session ordering and reconnects with local and separate-VM owners against the installed PostgreSQL migrations.
+
 - Mount authenticated A2A task methods for sending, reading, listing and cancelling with checked artifacts and explicit session addresses.
 
 - Mount a signed topic webhook at an application path and publish typed messages under a configured principal.
