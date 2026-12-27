@@ -10,6 +10,7 @@ import tempfile
 # Section 21.2, relative to the app-selected agent scope. The mounted
 # controller test checks actual resolution and authentication independently.
 expected = [
+    ("Get", "/events", "reconcile"),
     ("Get", "/runs/:run_id/events", "subscribe"),
     ("Get", "/.well-known/agent-card.json", "show_card"),
     ("Get", "/live", "show_live"),

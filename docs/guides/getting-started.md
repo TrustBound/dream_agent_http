@@ -161,3 +161,17 @@ After upgrade, failed registration, loss of access, read failure, write failure
 or `Disconnect` closes the stream. Resume from the last event the client
 received. The JSON envelope contains `event_id`, the originating `run_id`
 and the public `update`. Keep diagnostics on a separate authorized interface.
+
+## Reconcile public events
+
+Mount `add_reconciliation_route` in the authenticated scope. Send the stable
+event UUID from a webhook as `GET /agents/events?after=<event_id>`. The
+response `events` array uses the same public envelopes as SSE, strictly after
+the supplied event. A stream's `feed-uuid:position` belongs in
+`Last-Event-ID` and cannot replace a webhook ID.
+
+Bind `Feed.open` to the caller's authorized outbound feed. Resolve the anchor
+under that scope using durable metadata. The read callback must select only
+visible entries and omit removed bodies while preserving positions. The final
+check runs for each entry before any response is sent. A later denial withholds
+the whole response under the configured visibility policy.
