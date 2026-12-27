@@ -127,3 +127,9 @@ Mount `add_topic_routes` with a `Messages` adapter. Use `Registered` for explici
 Send the topic's JSON value to `POST /agents/topics/:name/messages`. The trusted publisher supplies a stable proposed ID and its explicit duplicate policy. Resolve current publish authority inside the write transaction. A malformed body returns 422 before publication. A successful response contains the committed message ID, which may refer to an earlier accepted submission.
 
 For `GET /agents/messages/:message_id`, resolve the original topic and version under the reader's current access. Project only authorized content and deliveries in one consistent read snapshot. The core checks event identity, source, reader and organization. Removed content retains its event and timestamp. Return only a safe refusal through the failure mapper. Keep error details, routing keys and subjects private.
+
+## Operator activity
+
+Mount `add_live_route` with a `Monitor` for the current runtime and a request-scoped `LiveAccess` transaction. Resolve the authenticated operator's current identity and permissions and commit the audit before sending the response. Only an applied Operate check can expose measurements.
+
+`GET /agents/live` shows the organization's active workers on this node. Each row includes the run ID, agent path, node, current activity category, its start time, VM memory bytes, queued messages and work done in BEAM reductions. The response omits raw model and tool details, arguments and waiting identifiers. Parked workers are absent. A live sample does not establish durable ownership.

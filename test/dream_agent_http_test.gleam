@@ -2,6 +2,7 @@
 
 import dream_agent_http/authority_test
 import dream_agent_http/decisions_test
+import dream_agent_http/live_test
 import dream_agent_http/routes_test.{tests}
 import dream_agent_http/runs_test
 import dream_agent_http/schedules_test
@@ -15,6 +16,7 @@ pub fn main() {
     tests(),
     authority_test.tests(),
     decisions_test.tests(),
+    live_test.tests(),
     runs_test.tests(),
     schedules_test.tests(),
     topics_test.tests(),
