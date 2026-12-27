@@ -133,3 +133,11 @@ For `GET /agents/messages/:message_id`, resolve the original topic and version u
 Mount `add_live_route` with a `Monitor` for the current runtime and a request-scoped `LiveAccess` transaction. Resolve the authenticated operator's current identity and permissions and commit the audit before sending the response. Only an applied Operate check can expose measurements.
 
 `GET /agents/live` shows the organization's active workers on this node. Each row includes the run ID, agent path, node, current activity category, its start time, VM memory bytes, queued messages and work done in BEAM reductions. The response omits raw model and tool details, arguments and waiting identifiers. Parked workers are absent. A live sample does not establish durable ownership.
+
+## Authenticated A2A discovery
+
+Mount `add_card_route` with `add_agent_routes` at the root path `/` for `GET /.well-known/agent-card.json`. Supply `Discovery` with approved public service details, a resolver and a current visibility check. Configure the actual deployed JSON-RPC URL and supported capabilities. Use an absolute HTTPS URL in production and keep credentials out of all public metadata.
+
+For a fixed directory, use `create_exposure` on each intended binding and return those exposures from the resolver. For a dynamic directory, resolve the exposures for the authenticated principal. Neither path enumerates the runtime. Only visible skills appear, in resolver order. Use a unique public skill ID for each. Supply a first media type for each direction and a first tag for each skill, as required by [A2A 1.0](https://a2a-protocol.org/v1.0.0/specification/).
+
+An anonymous request receives 401. With no visible skills, Conceal returns 404 and Disclose returns 403. Duplicate visible IDs fail without returning a partial card. Discovery grants no authority to start a run. Check that separately at dispatch.
