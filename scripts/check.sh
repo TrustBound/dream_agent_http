@@ -8,6 +8,7 @@ gleam export package-interface --out build/interface.json
 sh .github/scripts/check-hidden-types.sh build/interface.json
 python3 scripts/check-http-surface.py
 gleam test
+python3 -B scripts/check-session-owners.py
 make check-registration
 python3 scripts/check-consumer.py
 gleam run -m dream_snippets

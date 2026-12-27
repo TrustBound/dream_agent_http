@@ -268,3 +268,14 @@ untrusted, including the message ID. Keep it stable across redelivery.
 
 The server uses Dream Agent's correlated call parser and rejects duplicate
 JSON keys. Keep raw parameters and private run outcomes out of diagnostics.
+
+## Check session ownership across requests
+
+The package check requires PostgreSQL server tools. It starts a disposable
+cluster on a private socket and applies the installed Dream Agent migrations.
+The fixture drives mounted HTTP controllers and `run_agent_until` through a
+test store. It compares a local owner with a separate BEAM VM using a test
+channel. It checks shared and per-source order, changes the active agent
+between requests, and replays a receipt after reconnect. Run this check
+independently after `gleam build` with `python3 -B scripts/check-session-owners.py`.
+The fixture uses synthetic run transitions and no application database.
