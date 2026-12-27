@@ -4,6 +4,8 @@
 
 ### Added
 
+- Check the run route inventory against current Dream Access grants and organization scope.
+
 - Check the installed Dream Standards rules against a prohibited companion dependency and an unshared error in every package build.
 
 - Verify mounted methods, required sign-in and hidden-type detection in the shared local and hosted checks.
