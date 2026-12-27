@@ -4,6 +4,8 @@
 
 ### Added
 
+- Serve an authenticated A2A 1.0 card for explicitly exposed skills.
+
 - Inspect authorized local worker activity for the signed-in operator’s organization.
 
 - Publish typed messages through explicit topic registrations or a harness resolver and read scoped events with authorized delivery details.
