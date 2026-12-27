@@ -543,6 +543,34 @@ pub fn tests() -> TestSuite {
       |> be_equal("")
       |> or_fail_with("Expected to reject a foreign snapshot")
     }),
+    it("refresh artifacts after interrupted access and removal", fn() {
+      // Arrange
+      let body =
+        "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"SubscribeToTask\",\"params\":{\"id\":\"6ba7b810-9dad-11d1-80b4-00c04fd430c8\"}}"
+      let before =
+        Peer(..peer(), tasks: Commands(..commands(), artifacts: visible))
+      let after =
+        Peer(
+          ..peer(),
+          streaming: Some(
+            Streaming(..source(), snapshot: fn(_, _) {
+              Ok(Snapshot(done(), Cursor(FeedId(namespace_oid), 6)))
+            }),
+          ),
+        )
+      // Act
+      let actual = reconnect(body, before, after)
+      // Assert
+      actual
+      |> should
+      |> be_equal(#(
+        "id: 6ba7b812-9dad-11d1-80b4-00c04fd430c8:1\ndata: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"task\":{\"id\":\"6ba7b810-9dad-11d1-80b4-00c04fd430c8\",\"contextId\":\"6ba7b811-9dad-11d1-80b4-00c04fd430c8\",\"status\":{\"state\":\"TASK_STATE_WORKING\"},\"artifacts\":[{\"artifactId\":\"report\",\"parts\":[{\"text\":\"formerly visible\"}]}]}}}\n\n",
+        "id: 6ba7b812-9dad-11d1-80b4-00c04fd430c8:6\ndata: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"task\":{\"id\":\"6ba7b810-9dad-11d1-80b4-00c04fd430c8\",\"contextId\":\"6ba7b811-9dad-11d1-80b4-00c04fd430c8\",\"status\":{\"state\":\"TASK_STATE_COMPLETED\"},\"artifacts\":[]}}}\n\n",
+      ))
+      |> or_fail_with(
+        "Rebuild from the current authorized task without a removed artifact",
+      )
+    }),
     it("close without leaking a revoked update", fn() {
       // Arrange
       let body =
@@ -831,7 +859,22 @@ fn wake(_, _, subject) {
   Ok(Nil)
 }
 
+fn visible(_, _) {
+  let assert Ok(CheckedText(text)) =
+    create_checked_text(agent(name: "writer"), "formerly visible")
+  Ok([#("report", text)])
+}
+
+fn reconnect(body, before, after) {
+  let initial = receive_frames(body, before, Some(1))
+  #(initial, connect(body, after))
+}
+
 fn connect(body, service) {
+  receive_frames(body, service, None)
+}
+
+fn receive_frames(body, service, count) {
   let port = free_port()
   let assert Ok(inner) = endpoints(1)
   let assert Ok(handle) =
@@ -846,7 +889,7 @@ fn connect(body, service) {
     <> to_string(byte_size(from_string(body)))
     <> "\r\n\r\n"
     <> body
-  let bytes = receive_events(port, request, None)
+  let bytes = receive_events(port, request, count)
   stop(handle)
   bytes
 }

@@ -64,6 +64,21 @@ if Counter(actual) != Counter(expected):
     raise SystemExit(f"Check the HTTP surface against section 21.2: {actual}")
 print("Verified direct HTTP registrations", sorted(actual))
 
+# One mounted path dispatches both the basic and optional peer services.
+operations = [
+    "SendMessage", "GetTask", "ListTasks", "CancelTask",
+    "SubscribeToTask", "SendStreamingMessage",
+    "CreateTaskPushNotificationConfig", "GetTaskPushNotificationConfig",
+    "DeleteTaskPushNotificationConfig", "ListTaskPushNotificationConfigs",
+]
+root = Path("src/dream_agent_http")
+handlers = [root / "a2a.gleam", root / "internal/a2a/operations.gleam"]
+methods = [name for handler in handlers for name in
+           re.findall(r'^\s*"([^"]+)"\s*->', handler.read_text(), re.MULTILINE)]
+if Counter(methods) != Counter(operations):
+    raise SystemExit(f"Review the A2A method inventory: {methods}")
+print("Verified A2A method inventory", sorted(methods))
+
 # Prove that the actual gate rejects an unaliased private return type.
 interface = json.loads(Path("build/interface.json").read_text())
 module = interface["modules"]["dream_agent_http/routes"]

@@ -14,6 +14,36 @@ Resolve the principal from trusted application context. Choose Conceal for ident
 
 Run `make check` for coverage, public consumer checks and documentation.
 
+### Development evidence
+
+The candidate uses pinned development commits, including Dream Agent
+`09f96e20c268b6daac072d2abab12ed2dde6a913`. The downstream consumer builds
+the local HTTP package and compares its dependency graph with the root
+lock. It mounts the real peer route and checks the exact public projection,
+cross-organization concealment and unauthenticated refusal. Voice stays
+outside this graph.
+
+| Check | Reproduction and scope |
+| --- | --- |
+| HT1 | `scripts/check-http-surface.py` checks 25 registrations and ten JSON-RPC methods. The mounted route tests exercise authentication and access. |
+| HT2 | Authority and decision tests exercise current permissions, escalation and stale requests. |
+| HT3 | `scripts/check-session-owners.py` compares local and separate-VM owners on one host using the installed PostgreSQL migrations. |
+| HT4 | Run, journal, peer and reconciliation tests compare serialized output across interrupted streams, removed content and revoked access. |
+| HT5 | Reconciliation tests verify signed bytes and the same event ID across a lost acknowledgement and a new claim. A test receiver deduplicates the effect and resumes pull and SSE across a gap. |
+
+The test receiver uses in-memory state. Production receivers must persist
+their own deduplication records and apply effects atomically. The test
+does not establish exactly-once delivery by an external destination.
+
+### Before publication
+
+- Confirm released core and direct dependencies. Replace development pins
+  using verified package ranges and refresh both manifests.
+- Rerun registration, the complete package check and a clean downstream
+  build against released dependencies. Review the exported interface,
+  guide links and package contents.
+- Keep publication, promotion and tags pending separate authorization.
+
 ## Upgrading
 
 ### Migration Guide
