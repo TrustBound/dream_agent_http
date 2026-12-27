@@ -56,6 +56,22 @@ pub fn load_frame(
   }
 }
 
+/// Keep both pull and streaming readers on the authorized feed.
+pub fn validate_feed(expected, actual) {
+  case expected == actual {
+    True -> Ok(Nil)
+    False -> Error(InvalidInput)
+  }
+}
+
+/// A resumed reader may cross gaps but cannot go backwards.
+pub fn validate_position(previous, position) {
+  case previous {
+    Some(last) if position <= last -> Error(InvalidInput)
+    _ -> Ok(Nil)
+  }
+}
+
 fn resume(person, feed, text) {
   use #(name, position) <- try(
     split_once(text, ":") |> replace_error(InvalidInput),
@@ -64,13 +80,6 @@ fn resume(person, feed, text) {
   use number <- try(parse(position) |> replace_error(InvalidInput))
   use Nil <- try(validate_feed(feed, FeedId(id)))
   Ok(Reader(person, feed, Some(number)))
-}
-
-fn validate_feed(expected, actual) {
-  case expected == actual {
-    True -> Ok(Nil)
-    False -> Error(InvalidInput)
-  }
 }
 
 fn prepare_frame(reader: Reader, history: History, entry: Entry(Update)) {
@@ -82,11 +91,4 @@ fn prepare_frame(reader: Reader, history: History, entry: Entry(Update)) {
   let key = to_string(id) <> ":" <> decimal(position)
   let next = Reader(..reader, after: Some(position))
   Ok(Some(Frame(key, encode(entry_to_json(entry)), next)))
-}
-
-fn validate_position(previous, position) {
-  case previous {
-    Some(last) if position <= last -> Error(InvalidInput)
-    _ -> Ok(Nil)
-  }
 }

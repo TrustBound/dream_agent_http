@@ -4,6 +4,8 @@
 
 ### Added
 
+- Reconcile public events after a webhook ID using the authenticated feed and the SSE event format.
+
 - Verify current reviewer authority after escalation and recheck access when a stream resumes on another server.
 
 - Stream authorized run updates with a combined feed cursor that resumes across servers.
