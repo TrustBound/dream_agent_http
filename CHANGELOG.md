@@ -4,6 +4,10 @@
 
 ### Added
 
+- Run webhook delivery manually or supervise a queue worker with explicit startup and shutdown settings.
+
+- Sign and verify Standard Webhooks v1 messages, reconcile scoped delivery receipts and send minimal event notifications through Dream HTTP Client 7.
+
 - Reconcile public events after a webhook ID using the authenticated feed and the SSE event format.
 
 - Verify current reviewer authority after escalation and recheck access when a stream resumes on another server.
