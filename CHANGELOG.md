@@ -4,6 +4,8 @@
 
 ### Added
 
+- Save or remove an authenticated organization’s schedule override using the Dream JSON time decoder or a harness decoder.
+
 - Check the run route inventory against current Dream Access grants and organization scope.
 
 - Check the installed Dream Standards rules against a prohibited companion dependency and an unshared error in every package build.
