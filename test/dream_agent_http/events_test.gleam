@@ -7,7 +7,9 @@ import dream/servers/mist/server.{
   bind, context, server, services, start_with_handle, stop,
 }
 import dream_access.{Principal}
-import dream_agent/event.{Cursor, Entry, EventId, FeedId, StepFinished}
+import dream_agent/event.{
+  type Entry, Cursor, Entry, EventId, FeedId, StepFinished,
+}
 import dream_agent/identity.{RunId}
 import dream_agent/outcome.{ToolCallStep}
 import dream_agent_http/events.{Disconnect, ReadCommitted, Streams}
@@ -24,11 +26,24 @@ import snippets/mount.{mount}
 
 pub fn tests() -> TestSuite {
   describe("Authenticated event feed", [
+    it("recheck the second child after access changes between servers", fn() {
+      // Arrange
+      let first = Streams(..streams(), read: first_only)
+      let second = Streams(..streams(), check: withdrawn)
+      // Act
+      let actual = resume(first, second)
+      // Assert
+      actual
+      |> should
+      |> be_equal(#(first_frame(), ""))
+      |> or_fail_with("Never send the withdrawn sibling")
+    }),
+
     it("resume between sibling updates on another server", fn() {
       // Arrange
       let first = Streams(..streams(), read: first_only)
       // Act
-      let actual = resume(first)
+      let actual = resume(first, streams())
       // Assert
       actual
       |> should
@@ -246,11 +261,11 @@ fn finish(_, _, subject) {
   Ok(Nil)
 }
 
-fn resume(first) {
+fn resume(first, second) {
   let bytes = connect(first, "", Some(1))
   let assert Ok(#(_, header)) = split_once(bytes, "id: ")
   let assert Ok(#(cursor, _)) = split_once(header, "\n")
-  #(bytes, connect(streams(), "Last-Event-ID: " <> cursor <> "\r\n", Some(1)))
+  #(bytes, connect(second, "Last-Event-ID: " <> cursor <> "\r\n", Some(1)))
 }
 
 fn first_frame() {
@@ -278,3 +293,11 @@ fn free_port() -> Int
 
 @external(erlang, "dream_agent_http_sse_fixture", "receive_events")
 fn receive_events(port: Int, request: String, count: Option(Int)) -> String
+
+fn withdrawn(actor, entry: Entry(update)) {
+  let assert True = actor == person()
+  case entry.run_id == RunId(namespace_oid) {
+    True -> Error(Hidden)
+    False -> Ok(Nil)
+  }
+}
