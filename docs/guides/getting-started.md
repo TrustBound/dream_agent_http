@@ -34,3 +34,28 @@ fn current_person(person: Option(Principal)) -> Option(Principal) {
   person
 }
 ```
+
+## Run commands
+
+Mount `runs.add_run_routes` inside the authenticated scope. Supply
+`Commands` from trusted services. Use the application's schema in
+`prepare` and resolve the caller's permitted binding before constructing
+a typed request. Require an explicit return choice. The controls callback
+selects server limits and budget independently of the client body. Keep
+inherited core budgets in force and never derive server controls from
+client fields.
+
+Forward the checked request to the core session store with the authenticated
+principal. Recheck authority at submission. When continuing, resolve the
+path's run to its authorized session and preserve the session order.
+Return the committed snapshot. The response shows execution separately
+from goal and requirement findings. Filter requirements for the current
+audience before returning a snapshot. Private output, reasons, wait details
+and evidence references stay outside that representation.
+
+The journal requires its own page policy and a separate read grant. Validate
+page size and continuation against the caller and run. A policy may select a
+size directly or validate a client request. No implicit size is supplied.
+Check the current reader and source permissions on every page. Return only
+checked content or a removal marker, and keep journal continuation separate
+from the public feed cursor.
