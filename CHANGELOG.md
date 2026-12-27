@@ -4,6 +4,8 @@
 
 ### Added
 
+- Save or delete organization rules and issue or withdraw owner-scoped stand-in grants through authenticated HTTP routes.
+
 - Mount authenticated decision reads and replies with reviewed versions and typed action revisions. Use the shared Dream JSON integration in HTTP and its downstream consumer.
 
 - Save or remove an authenticated organization’s schedule override using the Dream JSON time decoder or a harness decoder.

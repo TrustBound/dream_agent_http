@@ -1,5 +1,6 @@
 //// Exercise the mounted route through Dream's controller chain.
 
+import dream_agent_http/authority_test
 import dream_agent_http/decisions_test
 import dream_agent_http/routes_test.{tests}
 import dream_agent_http/runs_test
@@ -11,6 +12,7 @@ import dream_test/runner.{exit_on_failure, results_reporters, run}
 pub fn main() {
   runner.new([
     tests(),
+    authority_test.tests(),
     decisions_test.tests(),
     runs_test.tests(),
     schedules_test.tests(),
