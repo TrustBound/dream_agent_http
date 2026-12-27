@@ -4,7 +4,7 @@ import dream/http/request.{
   type Request, Get, Http1, Https, Post, Request, Text, set_params,
 }
 import dream/http/response
-import dream/router.{find_route, run_controller_chain}
+import dream/router.{find_route, get_allowed_methods, run_controller_chain}
 import dream_access.{type Principal, Principal}
 import dream_agent/execution.{
   InputSource, OnFinish, OnPauseOrFinish, PerSourceOrder, SharedOrder,
@@ -41,6 +41,41 @@ import snippets/run_routes.{endpoints}
 
 pub fn tests() -> TestSuite {
   describe("Scoped run routes", [
+    it("require authentication on every mounted operation", fn() {
+      // Arrange
+      let run = location()
+      let paths = [
+        #(Post, "/agents/runs"),
+        #(Get, run),
+        #(Post, run <> "/messages"),
+        #(Post, run <> "/cancel"),
+        #(Get, run <> "/steps"),
+      ]
+      // Act
+      let guarded = all(paths, is_guarded)
+      // Assert
+      guarded
+      |> should
+      |> be_equal(True)
+      |> or_fail_with("Every registered method must return 401 before dispatch")
+    }),
+    it("leave internal operations outside the mounted scope", fn() {
+      // Arrange
+      let paths = [
+        "/agents/internal",
+        location() <> "/journal",
+        location() <> "/dispatch",
+        "/runs",
+        "/agents/runs/" <> to_string(namespace_dns) <> "/diagnostics",
+      ]
+      // Act
+      let absent = all(paths, is_absent)
+      // Assert
+      absent
+      |> should
+      |> be_equal(True)
+      |> or_fail_with("The public router must not reveal private operations")
+    }),
     it("apply server controls before returning a paused run", fn() {
       // Arrange
       let path = "/agents/runs"
@@ -157,23 +192,46 @@ fn matches(pair) {
 }
 
 fn send(method, path, body, member, status) {
-  let request =
-    Request(
-      method,
-      Https,
-      Http1,
-      path,
-      "",
-      [],
-      None,
-      None,
-      None,
-      Text(body),
-      [],
-      [],
-      None,
-      None,
-    )
+  dispatch(
+    incoming(method, path, body),
+    Some(Principal(member, "org", [])),
+    status,
+  )
+}
+
+fn is_guarded(pair) -> Bool {
+  let #(method, path) = pair
+  let request = incoming(method, path, "")
+  let methods = get_allowed_methods(mount(endpoints(), Conceal), request)
+  let answer = dispatch(request, None, Ready)
+  #(methods, answer.status) == #([method], 401)
+}
+
+fn is_absent(path) -> Bool {
+  get_allowed_methods(mount(endpoints(), Conceal), incoming(Get, path, ""))
+  == []
+}
+
+fn incoming(method, path, body) {
+  Request(
+    method,
+    Https,
+    Http1,
+    path,
+    "",
+    [],
+    None,
+    None,
+    None,
+    Text(body),
+    [],
+    [],
+    None,
+    None,
+  )
+}
+
+fn dispatch(request, person, status) {
   let assert Some(#(endpoint, params)) =
     find_route(mount(endpoints(), Conceal), request)
   let commands =
@@ -191,7 +249,7 @@ fn send(method, path, body, member, status) {
     endpoint.middleware,
     endpoint.controller,
     set_params(request, params),
-    Some(Principal(member, "org", [])),
+    person,
     commands,
   )
 }
