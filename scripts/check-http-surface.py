@@ -10,6 +10,7 @@ import tempfile
 # Section 21.2, relative to the app-selected agent scope. The mounted
 # controller test checks actual resolution and authentication independently.
 expected = [
+    ("Post", "/a2a", "handle_request"),
     ("Post", "<webhook path>", "receive_webhook"),
     ("Get", "/events", "reconcile"),
     ("Get", "/runs/:run_id/events", "subscribe"),
@@ -50,6 +51,12 @@ for source in Path("src").rglob("*.gleam"):
         r'receive_webhook\(request, settings, services\)\s*\},', text
     )
     routes.extend(("Post", "<webhook path>", "receive_webhook") for _ in dynamic)
+    tasks = re.findall(
+        r'\broute\(\s*router,\s*method: Post,\s*path: "/a2a",\s*'
+        r'controller: fn\(request, access, commands\) \{\s*'
+        r'handle_request\(request, access, commands, policy\)\s*\},', text
+    )
+    routes.extend(("Post", "/a2a", "handle_request") for _ in tasks)
     if len(routes) != len(calls):
         raise SystemExit(f"Review unrecognized registration in {source}")
     actual.extend(routes)

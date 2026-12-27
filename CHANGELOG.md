@@ -4,6 +4,8 @@
 
 ### Added
 
+- Mount authenticated A2A task methods for sending, reading, listing and cancelling with checked artifacts and explicit session addresses.
+
 - Mount a signed topic webhook at an application path and publish typed messages under a configured principal.
 
 - Run webhook delivery manually or supervise a queue worker with explicit startup and shutdown settings.
