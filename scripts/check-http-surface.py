@@ -10,6 +10,10 @@ import tempfile
 # Section 21.2, relative to the app-selected agent scope. The mounted
 # controller test checks actual resolution and authentication independently.
 expected = [
+    ("Put", "/rules/:rule_id", "put_rule"),
+    ("Delete", "/rules/:rule_id", "remove_rule"),
+    ("Put", "/stand-ins/:grant_id", "issue"),
+    ("Delete", "/stand-ins/:grant_id", "withdraw"),
     ("Get", "/decisions", "list_open"),
     ("Get", "/decisions/:decision_id", "show"),
     ("Post", "/decisions/:decision_id/approve", "approve"),

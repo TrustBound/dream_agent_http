@@ -111,3 +111,11 @@ Read `GET /agents/decisions` or `GET /agents/decisions/:decision_id`. Send the e
 - `/reassign` requires a `recipient` and a `reason`.
 
 The writer must check current membership, assignment, policy and reviewed history under the same lock as the write. Resolve any permission to accept an earlier screen from stored policy and the unchanged action. Revalidate answers against the stored question and authorize the recipient before transfer. Save the audit and wake-up transactionally. Return success only after commit. A saved review never proves a tool ran.
+
+## Saved rules and stand-in consent
+
+Mount `add_authority_routes` in the authenticated scope. Supply an `Authority` with the immutable rule catalog and a transaction-bound store. For `PUT /agents/rules/:rule_id`, send the document produced by Dream Access `serialize_rules` for that catalog. Use `DELETE` on the same UUID to remove the rule. The core reloads current authority under the organization's edit lock, records the verdict and applies only an allowed edit.
+
+For `PUT /agents/stand-ins/:grant_id`, send only an RFC 3339 expiry, for example `{"expires_at":"2030-01-01T00:00:00.123Z"}`. Resolve the intended binding and stable grant ID from the authenticated owner's trusted registration. For `DELETE`, resolve the original grant under that owner and organization. Check live authority and grant state inside the writer transaction. Return the stored change and commit before sending a successful response.
+
+Resolve missing or inaccessible resources through the scoped refusal types. A writer failure or inconsistent record returned by a trusted store produces a generic server error. Keep details in authorized diagnostics.
