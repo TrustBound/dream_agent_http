@@ -15,8 +15,8 @@ import dream_agent_http/internal/a2a/reply.{
   type Fault, CannotCancel, Internal, TaskMissing, UnknownMethod,
 }
 import dream_agent_http/task.{
-  type Commands, type Page, type Query, type Task, Context, Follow, NewSession,
-  NoHistory,
+  type Commands, type Message, type Page, type Query, type Task, Context, Follow,
+  NewSession, NoHistory,
 }
 import gleam/int.{min}
 import gleam/json.{type Json, int, object, preprocessed_array, string}
@@ -41,16 +41,24 @@ pub fn handle_call(
   }
 }
 
+pub fn load_authorized_task(id, person, commands: Commands) {
+  use task <- try(commands.read(person, id) |> map_error(get_fault))
+  use Nil <- try(validate_id(task, id))
+  Ok(task)
+}
+
+pub fn submit_message(message: Message, person, commands: Commands) {
+  use expected <- try(resolve(message.address, person, commands))
+  use task <- try(commands.send(person, message) |> map_error(get_fault))
+  use Nil <- try(validate_context(task, expected))
+  use Nil <- try(validate_target(task, message.address))
+  Ok(task)
+}
+
 fn load_task(params, person, commands: Commands) {
   use #(id, history) <- try(parse_lookup(params))
   use task <- try(load_authorized_task(id, person, commands))
   build_output(task, person, commands, get_state(task), history, True)
-}
-
-fn load_authorized_task(id, person, commands: Commands) {
-  use task <- try(commands.read(person, id) |> map_error(get_fault))
-  use Nil <- try(validate_id(task, id))
-  Ok(task)
 }
 
 fn validate_id(task: Task, id) {
@@ -73,10 +81,7 @@ fn handle_cancel(params, person, commands: Commands) {
 
 fn handle_message(params, person, commands: Commands) {
   use message <- try(parse_message(params))
-  use expected <- try(resolve(message.address, person, commands))
-  use task <- try(commands.send(person, message) |> map_error(get_fault))
-  use Nil <- try(validate_context(task, expected))
-  use Nil <- try(validate_target(task, message.address))
+  use task <- try(submit_message(message, person, commands))
   let state = get_state(task)
   use Nil <- try(validate_return(message.mode, state))
   use payload <- try(build_output(

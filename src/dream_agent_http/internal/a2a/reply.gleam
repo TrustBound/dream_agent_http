@@ -15,6 +15,8 @@ pub type Fault {
   TaskMissing
   CannotCancel
   Internal
+  UnsupportedPush
+  UnsupportedStream
 }
 
 /// Echo the original ID with its original JSON type.
@@ -32,14 +34,22 @@ pub fn create_fault(id: Option(RpcId), reason: Fault) -> Response {
   respond(id, "error", info)
 }
 
+pub fn serialize_result(id, payload) {
+  serialize_reply(Some(id), "result", payload)
+}
+
 fn respond(id, key, payload) {
+  create_json_response(ok, serialize_reply(id, key, payload))
+}
+
+fn serialize_reply(id, key, payload) {
   let envelope =
     object([
       #("jsonrpc", string("2.0")),
       #("id", id_to_json(id)),
       #(key, payload),
     ])
-  create_json_response(ok, to_string(envelope))
+  to_string(envelope)
 }
 
 fn id_to_json(id) {
@@ -58,6 +68,8 @@ fn get_details(reason) {
     InvalidParameters -> #(-32_602, "Invalid params")
     TaskMissing -> #(-32_001, "Task not found")
     CannotCancel -> #(-32_002, "Task not cancelable")
+    UnsupportedPush -> #(-32_003, "Push notifications not supported")
+    UnsupportedStream -> #(-32_004, "Unsupported operation")
     Internal -> #(-32_603, "Internal error")
   }
 }

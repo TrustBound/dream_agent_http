@@ -74,7 +74,7 @@ pub fn parse_message(params: Dict(String, Dynamic)) -> Result(Message, Fault) {
   Ok(Message(id, address, parts, params, get_mode(immediate), history))
 }
 
-fn decode(params, decoder) {
+pub fn decode(params, decoder) {
   properties(map(to_list(params), build_property))
   |> run(decoder)
   |> replace_error(InvalidParameters)
