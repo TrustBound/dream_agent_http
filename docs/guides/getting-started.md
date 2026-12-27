@@ -279,3 +279,31 @@ channel. It checks shared and per-source order, changes the active agent
 between requests, and replays a receipt after reconnect. Run this check
 independently after `gleam build` with `python3 -B scripts/check-session-owners.py`.
 The fixture uses synthetic run transitions and no application database.
+
+## Stream A2A tasks and manage callbacks
+
+Use `add_peer_route` in place of `add_task_route` on the same mount.
+Supply a `Peer` with task commands and enable streaming and push separately.
+Advertise only the capabilities available to this caller.
+
+For `SendStreamingMessage`, admit the message in `StreamUpdates` mode.
+For `SubscribeToTask`, resolve the existing task under current authority.
+The listener registers before the first snapshot. Read the task and its
+committed cursor together. Project only entries for this task, using the
+state at each entry. A sibling can advance the cursor without producing
+a frame. A terminal status closes the stream. Reconnect by subscribing
+again for a fresh authorized snapshot. Use the run events endpoint for
+cursor-based replay.
+
+For push, bind the authenticated tenant, caller, task and configuration in
+each store operation. Recheck write authority and ownership atomically
+when saving or removing. Validate destinations before storing and sending.
+Keep tokens and credentials in secret storage. Return a public URL with
+no secret components. The harness delivers A2A StreamResponse messages
+to registered endpoints. A configuration alone starts no worker.
+
+Reject explicit sizes outside the positive int32 range before calling the page policy.
+The push size callback receives the requested maximum or None. Choose a
+positive size within that maximum. Scope the continuation to the authorized
+query and omit it on the last page. A store response that exceeds the
+selection or mixes tasks fails as a whole.

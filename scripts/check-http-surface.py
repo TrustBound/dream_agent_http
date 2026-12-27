@@ -54,7 +54,7 @@ for source in Path("src").rglob("*.gleam"):
     tasks = re.findall(
         r'\broute\(\s*router,\s*method: Post,\s*path: "/a2a",\s*'
         r'controller: fn\(request, access, commands\) \{\s*'
-        r'handle_request\(request, access, commands, policy\)\s*\},', text
+        r'handle_request\(request, access, commands, resolve, policy\)\s*\},', text
     )
     routes.extend(("Post", "/a2a", "handle_request") for _ in tasks)
     if len(routes) != len(calls):
