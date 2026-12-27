@@ -1,0 +1,321 @@
+//// Exercise scoped requests through the actual Dream controller chain.
+
+import dream/http/request.{
+  type Request, Get, Http1, Https, Post, Request, Text, set_params,
+}
+import dream/http/response
+import dream/router.{find_route, run_controller_chain}
+import dream_access.{type Principal, Principal}
+import dream_agent/execution.{
+  InputSource, OnFinish, OnPauseOrFinish, PerSourceOrder, SharedOrder,
+  create_session_request, set_budget, set_input, set_limits, set_source,
+}
+import dream_agent/goal.{
+  Achieved, Assessment, EvidenceRef, NotAssessed, PartiallyAchieved,
+  RequirementRef, RequirementResult, Unknown, Unmet,
+}
+import dream_agent/identity.{RunId, SessionId}
+import dream_agent/limit.{
+  RequestCap, TurnLimit, create_budget, create_limits, set_max_turns,
+}
+import dream_agent/outcome.{
+  Cancelled, Completed, Failed, Finished, GuardrailRejected, OutputInvalid,
+  Ready, Refused, Running, StoppedAtLimit, TextOutput, TrippedGuardrail, Waiting,
+}
+import dream_agent_http/routes.{Conceal, Forbidden, InvalidInput}
+import dream_agent_http/runs.{
+  Commands, Continue, Controls, Page, Present, Removed, Snapshot, Start,
+  Submission,
+}
+import dream_test/matchers.{be_equal, or_fail_with, should}
+import dream_test/suite.{type TestSuite}
+import dream_test/unit.{describe, it}
+import dream_uuid.{
+  namespace_dns, namespace_oid, namespace_url, namespace_x500, to_string,
+}
+import gleam/json.{string}
+import gleam/list.{all}
+import gleam/option.{None, Some}
+import snippets/mount.{mount}
+import snippets/run_routes.{endpoints}
+
+pub fn tests() -> TestSuite {
+  describe("Scoped run routes", [
+    it("apply server controls before returning a paused run", fn() {
+      // Arrange
+      let path = "/agents/runs"
+      // Act
+      let result = send(Post, path, "hello", "member", Ready)
+      // Assert
+      result.body
+      |> should
+      |> be_equal(expected("shared", "waiting"))
+      |> or_fail_with("Use trusted controls and the explicit pause choice")
+    }),
+    it("bind the follow-up to the path and wait through pauses", fn() {
+      // Arrange
+      let path = location() <> "/messages"
+      // Act
+      let result = send(Post, path, "hello", "member", Ready)
+      // Assert
+      result.body
+      |> should
+      |> be_equal(expected("per_source", "completed"))
+      |> or_fail_with("Preserve the session order and omit private output")
+    }),
+    it("reject an invalid request before dispatch", fn() {
+      // Arrange
+      let path = "/agents/runs"
+      // Act
+      let result = send(Post, path, "bad", "member", Ready)
+      // Assert
+      result.status
+      |> should
+      |> be_equal(422)
+      |> or_fail_with("Respect typed decoding failures")
+    }),
+    it("reject a malformed run identifier", fn() {
+      // Arrange
+      let path = "/agents/runs/invalid"
+      // Act
+      let result = send(Get, path, "", "member", Ready)
+      // Assert
+      result.status
+      |> should
+      |> be_equal(422)
+      |> or_fail_with("Malformed identifiers must not reach the store")
+    }),
+    it("cancel with the authenticated caller and validated reason", fn() {
+      // Arrange
+      let path = location() <> "/cancel"
+      // Act
+      let result = send(Post, path, "stop", "member", Ready)
+      // Assert
+      result.body
+      |> should
+      |> be_equal(expected("shared", "cancelled"))
+      |> or_fail_with("Do not disclose the cancellation details")
+    }),
+    it("check journal access independently of snapshot permission", fn() {
+      // Arrange
+      let path = location()
+      // Act
+      let statuses = #(
+        send(Get, path, "", "member", Ready).status,
+        send(Get, path <> "/steps", "", "member", Ready).status,
+      )
+      // Assert
+      statuses
+      |> should
+      |> be_equal(#(200, 403))
+      |> or_fail_with("Snapshot access must not authorize a journal")
+    }),
+    it("serve only the selected page and preserve removal markers", fn() {
+      // Arrange
+      let path = location() <> "/steps"
+      // Act
+      let result = send(Get, path, "", "auditor", Ready)
+      // Assert
+      result.body
+      |> should
+      |> be_equal(response.Text(
+        "{\"steps\":[{\"id\":\"a\",\"content\":\"checked\"},{\"id\":\"b\",\"removed\":true}],\"continuation\":\"next\"}",
+      ))
+      |> or_fail_with("Only the authorized page belongs on the wire")
+    }),
+    it("project every public status without private details", fn() {
+      // Arrange
+      let cases = [
+        #(Ready, "ready"),
+        #(Running, "running"),
+        #(Finished(Refused("secret")), "refused"),
+        #(Finished(StoppedAtLimit(TurnLimit(1))), "stopped_at_limit"),
+        #(Finished(OutputInvalid(2)), "output_invalid"),
+        #(Finished(TrippedGuardrail("private", "why")), "tripped_guardrail"),
+        #(Finished(Failed(GuardrailRejected("private", "why"))), "failed"),
+      ]
+      // Act
+      let matched = all(cases, matches)
+      // Assert
+      matched
+      |> should
+      |> be_equal(True)
+      |> or_fail_with(
+        "Execution and requirement results have separate public fields",
+      )
+    }),
+  ])
+}
+
+fn location() {
+  "/agents/runs/" <> to_string(namespace_dns)
+}
+
+fn matches(pair) {
+  let #(status, name) = pair
+  send(Get, location(), "", "member", status).body == expected("shared", name)
+}
+
+fn send(method, path, body, member, status) {
+  let request =
+    Request(
+      method,
+      Https,
+      Http1,
+      path,
+      "",
+      [],
+      None,
+      None,
+      None,
+      Text(body),
+      [],
+      [],
+      None,
+      None,
+    )
+  let assert Some(#(endpoint, params)) =
+    find_route(mount(endpoints(), Conceal), request)
+  let commands =
+    Commands(
+      prepare,
+      controls,
+      submit,
+      fn(person, id) { read(person, id, status) },
+      reason,
+      cancel,
+      policy,
+      journal,
+    )
+  run_controller_chain(
+    endpoint.middleware,
+    endpoint.controller,
+    set_params(request, params),
+    Some(Principal(member, "org", [])),
+    commands,
+  )
+}
+
+fn input() {
+  create_session_request(session: SessionId(namespace_url))
+  |> set_input("hello")
+  |> set_source(InputSource("http", "one"))
+}
+
+fn prepare(_person, target, request: Request) {
+  case request.body {
+    Text("hello") -> Ok(Submission(input(), choice(target)))
+    _ -> Error(InvalidInput)
+  }
+}
+
+fn choice(target) {
+  case target {
+    Start -> OnPauseOrFinish
+    Continue(_) -> OnFinish
+  }
+}
+
+fn limits() {
+  create_limits() |> set_max_turns(4)
+}
+
+fn budget() {
+  create_budget(RequestCap(2))
+}
+
+fn controls(_person, target) {
+  case target {
+    Start -> Ok(Controls(limits(), Some(budget())))
+    Continue(_) -> Ok(Controls(limits(), None))
+  }
+}
+
+fn submit(person, target, request, wait) {
+  let assert Principal("member", "org", []) = person
+  let ready = input() |> set_limits(limits())
+  case target {
+    Start -> paused(request, wait, ready)
+    Continue(id) -> completed(id, request, wait, ready)
+  }
+}
+
+fn paused(request, wait, ready) {
+  let assert OnPauseOrFinish = wait
+  let assert True = request == set_budget(ready, budget())
+  Ok(snapshot(SharedOrder, Waiting([])))
+}
+
+fn completed(id, request, wait, ready) {
+  let assert OnFinish = wait
+  let assert True = #(id, request) == #(RunId(namespace_dns), ready)
+  Ok(snapshot(PerSourceOrder, Finished(Completed(TextOutput("private")))))
+}
+
+fn read(person, id, status) {
+  let assert True =
+    #(person, id) == #(Principal("member", "org", []), RunId(namespace_dns))
+  Ok(snapshot(SharedOrder, status))
+}
+
+fn reason(request: Request) {
+  case request.body {
+    Text("stop") -> Ok("stop")
+    _ -> Error(InvalidInput)
+  }
+}
+
+fn cancel(person: Principal, id, why) {
+  let assert True =
+    #(person.id, id, why) == #("member", RunId(namespace_dns), "stop")
+  Ok(snapshot(SharedOrder, Finished(Cancelled(person.id, why))))
+}
+
+fn policy(_person, _id, _request) {
+  Ok("selected")
+}
+
+fn journal(person: Principal, _id, page) {
+  let assert "selected" = page
+  case person.id {
+    "auditor" ->
+      Ok(Page([Present("a", string("checked")), Removed("b")], Some("next")))
+    _ -> Error(Forbidden)
+  }
+}
+
+fn snapshot(order, status) {
+  let evidence = [EvidenceRef(namespace_oid)]
+  let requirements = [
+    RequirementResult(RequirementRef(namespace_dns), Achieved, evidence),
+    RequirementResult(RequirementRef(namespace_url), Unmet, []),
+    RequirementResult(RequirementRef(namespace_oid), Unknown, []),
+    RequirementResult(RequirementRef(namespace_x500), NotAssessed, []),
+  ]
+  Snapshot(
+    RunId(namespace_dns),
+    order,
+    status,
+    Assessment(PartiallyAchieved, requirements, evidence),
+  )
+}
+
+fn expected(order, status) {
+  response.Text(
+    "{\"run_id\":\""
+    <> to_string(namespace_dns)
+    <> "\",\"order\":\""
+    <> order
+    <> "\",\"execution\":\""
+    <> status
+    <> "\",\"assessment\":{\"overall\":\"partially_achieved\",\"requirements\":[{\"id\":\""
+    <> to_string(namespace_dns)
+    <> "\",\"result\":\"achieved\"},{\"id\":\""
+    <> to_string(namespace_url)
+    <> "\",\"result\":\"unmet\"},{\"id\":\""
+    <> to_string(namespace_oid)
+    <> "\",\"result\":\"unknown\"},{\"id\":\""
+    <> to_string(namespace_x500)
+    <> "\",\"result\":\"not_assessed\"}]}}",
+  )
+}

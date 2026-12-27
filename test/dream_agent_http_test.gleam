@@ -1,12 +1,13 @@
 //// Exercise the mounted route through Dream's controller chain.
 
 import dream_agent_http/routes_test.{tests}
+import dream_agent_http/runs_test
 import dream_test/coverage.{json_path, minimum_percent, show_missing}
 import dream_test/reporters/bdd
 import dream_test/runner.{exit_on_failure, results_reporters, run}
 
 pub fn main() {
-  runner.new([tests()])
+  runner.new([tests(), runs_test.tests()])
   |> results_reporters([bdd.new()])
   |> runner.coverage(
     coverage.new()
