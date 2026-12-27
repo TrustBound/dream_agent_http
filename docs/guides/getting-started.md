@@ -119,3 +119,11 @@ Mount `add_authority_routes` in the authenticated scope. Supply an `Authority` w
 For `PUT /agents/stand-ins/:grant_id`, send only an RFC 3339 expiry, for example `{"expires_at":"2030-01-01T00:00:00.123Z"}`. Resolve the intended binding and stable grant ID from the authenticated owner's trusted registration. For `DELETE`, resolve the original grant under that owner and organization. Check live authority and grant state inside the writer transaction. Return the stored change and commit before sending a successful response.
 
 Resolve missing or inaccessible resources through the scoped refusal types. A writer failure or inconsistent record returned by a trusted store produces a generic server error. Keep details in authorized diagnostics.
+
+## Topic messages
+
+Mount `add_topic_routes` with a `Messages` adapter. Use `Registered` for explicitly accepted topics or `Resolve` for a per-principal lookup. An unresolved, ambiguous or mismatched name cannot publish. The endpoint accepts only named topics and leaves completion channels private.
+
+Send the topic's JSON value to `POST /agents/topics/:name/messages`. The trusted publisher supplies a stable proposed ID and its explicit duplicate policy. Resolve current publish authority inside the write transaction. A malformed body returns 422 before publication. A successful response contains the committed message ID, which may refer to an earlier accepted submission.
+
+For `GET /agents/messages/:message_id`, resolve the original topic and version under the reader's current access. Project only authorized content and deliveries in one consistent read snapshot. The core checks event identity, source, reader and organization. Removed content retains its event and timestamp. Return only a safe refusal through the failure mapper. Keep error details, routing keys and subjects private.
