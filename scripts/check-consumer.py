@@ -18,6 +18,9 @@ graph = packages(consumer)
 target = graph.pop(name)
 if target["source"] != "local" or (consumer / target["path"]).resolve() != root:
     raise SystemExit("The consumer must build the current checkout")
+direct = tomllib.loads((root / "gleam.toml").read_text())["dependencies"]
+if set(target["requirements"]) != set(direct):
+    raise SystemExit("Consumer lock has stale local package dependencies")
 locked = packages(root)
 for key, source in graph.items():
     if source != locked.get(key):

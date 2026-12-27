@@ -4,6 +4,8 @@
 
 ### Added
 
+- Stream authorized run updates with a combined feed cursor that resumes across servers.
+
 - Serve an authenticated A2A 1.0 card for explicitly exposed skills.
 
 - Inspect authorized local worker activity for the signed-in operator’s organization.
